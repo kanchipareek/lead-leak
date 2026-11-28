@@ -10,7 +10,7 @@ hubspot:
   owner_property: hubspot_owner_id
   enriched_fields:               # properties your enrichment step fills. not ones the form fills
     - jobtitle
-    - linkedin_url
+    - hs_linkedin_url             # hubspot built-in. internal names, not labels
 
 tally:
   form_id: "wXyZ12"              # the code at the end of tally.so/r/<form_id>
