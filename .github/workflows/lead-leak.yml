@@ -1,0 +1,56 @@
+name: lead-leak
+
+on:
+  schedule:
+    - cron: "17 */2 * * *"   # every 2h, off the top of the hour (github delays :00 runs the most)
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "auto = canary + daily checks at the daily hour"
+        type: choice
+        options: [auto, canary, daily, all]
+        default: auto
+
+concurrency:
+  group: lead-leak
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: install
+        run: |
+          pip install -r requirements.txt
+          python -m playwright install --with-deps chromium
+
+      - name: write config
+        env:
+          LEAD_LEAK_CONFIG: ${{ vars.LEAD_LEAK_CONFIG }}
+        run: |
+          if [ ! -f config.yaml ]; then
+            if [ -z "$LEAD_LEAK_CONFIG" ]; then
+              echo "no config.yaml in the repo and no LEAD_LEAK_CONFIG variable set" >&2
+              exit 1
+            fi
+            printf '%s\n' "$LEAD_LEAK_CONFIG" > config.yaml
+          fi
+
+      - name: run
+        env:
+          HUBSPOT_TOKEN: ${{ secrets.HUBSPOT_TOKEN }}
+          TALLY_API_KEY: ${{ secrets.TALLY_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python lead_leak.py --config config.yaml --mode "${{ inputs.mode || 'auto' }}"
