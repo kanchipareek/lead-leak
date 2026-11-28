@@ -452,3 +452,112 @@ def cleanup_canary(hs, tally, cfg, email, contact, now):
                 tally.delete(form_id, s["id"])
     except Exception as e:
         log(f"canary cleanup failed (harmless, delete it by hand): {e}")
+
+
+# ---------------------------------------------------------------- runner
+
+REQUIRED_ENV = ("HUBSPOT_TOKEN", "TALLY_API_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID")
+
+
+def daily_due(now, cfg):
+    """true for the one run (on a 2h cron) that lands in [daily_hour_utc, +2h)."""
+    hour = cfg.get("checks", {}).get("daily_hour_utc", 8)
+    return (now.hour - hour) % 24 < 2
+
+
+def guarded(name, fn, alerts):
+    """run one check. if lead-leak itself can't reach an api, that's an alert too, not silence."""
+    try:
+        new_alerts, summary = fn()
+        alerts.extend(new_alerts)
+        return summary
+    except Exception as e:
+        msg = redact(str(e)).splitlines()[0][:200] if str(e) else e.__class__.__name__
+        alerts.append(f"lead-leak itself failed on {name}: {msg}")
+        log(f"{name} crashed: {msg}")
+        return None
+
+
+def heartbeat(alerts, canary, leads, fill):
+    """the daily line. if this stops arriving, lead-leak itself is dead."""
+    parts = ["lead-leak ok" if not alerts else f"lead-leak daily: {len(alerts)} problem(s) above"]
+    if canary:
+        parts.append(f"canary {canary['canary'].lower()}"
+                     + (f" in {canary['minutes']} min" if canary.get("minutes") is not None
+                        and canary["canary"] == "OK" else ""))
+    if leads:
+        parts.append(f"{leads['in']} in / {leads['landed']} landed")
+    if fill:
+        if fill["fill"] is None:
+            parts.append("fill n/a (no new contacts)")
+        else:
+            base = f"{fill['baseline']:.0f}%" if fill["baseline"] is not None else "n/a"
+            parts.append(f"fill {fill['fill']:.0f}% of {fill['n']} (7d {base})")
+    return " · ".join(parts)
+
+
+def run(cfg, hs, tally, now, mode="auto", send=send_alert, submit=submit_tally_form):
+    """mode: auto (canary always, daily checks once a day), canary, daily, all.
+    returns the list of alerts that were sent (heartbeat not included)."""
+    alerts = []
+    canary = leads = fill = None
+    if mode in ("auto", "canary", "all"):
+        canary = guarded("canary", lambda: check_canary(hs, tally, cfg, now, submit=submit), alerts)
+    daily = mode in ("daily", "all") or (mode == "auto" and daily_due(now, cfg))
+    if daily:
+        since, until = day_window(now, cfg.get("checks", {}).get("timezone", "UTC"))
+        leads = guarded("leads in vs out", lambda: check_leads_in_vs_out(hs, tally, cfg, since, until), alerts)
+        fill = guarded("fill rate", lambda: check_fill_rate(hs, cfg, now), alerts)
+    for a in alerts:
+        send(a)
+    if daily:
+        send(heartbeat(alerts, canary, leads, fill))
+    if not alerts:
+        log("all good")
+    return alerts
+
+
+def main(argv=None):
+    import argparse
+    import sys
+
+    import yaml
+
+    ap = argparse.ArgumentParser(description="checks that your leads actually landed in hubspot")
+    ap.add_argument("--config", default="config.yaml")
+    ap.add_argument("--mode", default="auto", choices=["auto", "canary", "daily", "all"])
+    ap.add_argument("--dry-run", action="store_true", help="print alerts instead of sending them")
+    args = ap.parse_args(argv)
+
+    if os.path.exists(".env"):  # tiny .env loader, no extra dependency
+        for line in open(".env"):
+            line = line.split("#", 1)[0].strip()
+            if "=" in line:
+                k, v = line.split("=", 1)
+                os.environ.setdefault(k.strip(), v.strip())
+
+    needed = REQUIRED_ENV[:2] if args.dry_run else REQUIRED_ENV
+    missing = [k for k in needed if not os.environ.get(k)]
+    if missing:
+        print(f"missing env vars: {', '.join(missing)} (see .env.example)", file=sys.stderr)
+        return 2
+    with open(args.config) as f:
+        cfg = yaml.safe_load(f)
+
+    hs = HubSpot(os.environ["HUBSPOT_TOKEN"])
+    tally = Tally(os.environ["TALLY_API_KEY"])
+
+    def send(text):
+        send_alert(text, dry_run=args.dry_run)
+
+    try:
+        alerts = run(cfg, hs, tally, dt.datetime.now(dt.timezone.utc), args.mode, send)
+    except ApiError as e:  # telegram itself failed: fail the action so github emails you
+        log(f"could not send alert: {e}")
+        return 1
+    # a red run on github is a second, free alert channel (github emails on failed scheduled runs)
+    return 1 if alerts else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
