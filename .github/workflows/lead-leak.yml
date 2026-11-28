@@ -10,6 +10,10 @@ on:
         type: choice
         options: [auto, canary, daily, all]
         default: auto
+      since:
+        description: "drills only: check from this local time, e.g. 2026-11-28 22:10 (blank = yesterday)"
+        type: string
+        default: ""
 
 concurrency:
   group: lead-leak
@@ -56,4 +60,11 @@ jobs:
           TALLY_API_KEY: ${{ secrets.TALLY_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: python lead_leak.py --config config.yaml --mode "${{ inputs.mode || 'auto' }}"
+          MODE: ${{ inputs.mode || 'auto' }}
+          SINCE: ${{ inputs.since }}
+        run: |
+          if [ -n "$SINCE" ]; then
+            python lead_leak.py --config config.yaml --mode "$MODE" --since "$SINCE"
+          else
+            python lead_leak.py --config config.yaml --mode "$MODE"
+          fi

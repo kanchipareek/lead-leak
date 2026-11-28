@@ -226,6 +226,23 @@ def local_day(when, cfg):
     return when.astimezone(ZoneInfo(client_tz(cfg))).strftime("%Y-%m-%d")
 
 
+def window_label(start, end, cfg):
+    """'2026-11-27' for a whole local day, '2026-11-28 22:10 onwards' for a drill window."""
+    from zoneinfo import ZoneInfo
+    tz = ZoneInfo(client_tz(cfg))
+    s = start.astimezone(tz)
+    if end - start == dt.timedelta(days=1) and (s.hour, s.minute) == (0, 0):
+        return s.strftime("%Y-%m-%d")
+    return s.strftime("%Y-%m-%d %H:%M") + " onwards"
+
+
+def parse_since(text, cfg):
+    """'2026-11-28 22:10' in the client's timezone -> utc datetime."""
+    from zoneinfo import ZoneInfo
+    local = dt.datetime.strptime(text.strip(), "%Y-%m-%d %H:%M")
+    return local.replace(tzinfo=ZoneInfo(client_tz(cfg))).astimezone(dt.timezone.utc)
+
+
 def sample(items, n=3):
     items = list(items)
     more = f" (+{len(items) - n} more)" if len(items) > n else ""
@@ -246,7 +263,7 @@ def check_leads_in_vs_out(hs, tally, cfg, since, until):
     portal = cfg["hubspot"]["portal_id"]
     form_id = cfg["tally"]["form_id"]
     label = cfg["tally"].get("email_field_label", "Email")
-    day = local_day(since, cfg)
+    day = window_label(since, until, cfg)
     tally_link = f"https://tally.so/forms/{form_id}/submissions"
 
     subs = [s for s in tally.submissions(form_id, since, until, label) if not is_canary(s["email"])]
@@ -307,7 +324,7 @@ def fill_rate(contacts, fields):
     return 100.0 * full / len(contacts)
 
 
-def check_fill_rate(hs, cfg, now):
+def check_fill_rate(hs, cfg, now, window=None):
     """% of yesterday's new contacts with all enriched fields filled, vs the 7 days before.
 
     one query covers both windows. returns (alerts, summary).
@@ -318,7 +335,7 @@ def check_fill_rate(hs, cfg, now):
     max_drop = checks.get("max_drop_pts", 30)
     portal = cfg["hubspot"]["portal_id"]
 
-    y_start, y_end = day_window(now, client_tz(cfg))
+    y_start, y_end = window or day_window(now, client_tz(cfg))
     b_start = y_start - dt.timedelta(days=7)
     rows = [r for r in hs.created_between(b_start, y_end, fields + ["createdate"])
             if not is_canary(r.get("properties", {}).get("email"))]
@@ -333,7 +350,7 @@ def check_fill_rate(hs, cfg, now):
     blanks = {f: [r for r in yday if not is_filled(r, f)] for f in fields}
     worst = max(fields, key=lambda f: len(blanks[f]))
     example = record_url(portal, blanks[worst][0]["id"]) if blanks[worst] else ""
-    day = local_day(y_start, cfg)
+    day = window_label(y_start, y_end, cfg)
 
     alerts = []
     if len(base) >= min_sample and b_rate - y_rate >= max_drop:
@@ -504,7 +521,7 @@ def heartbeat(alerts, canary, leads, fill):
     return " · ".join(parts)
 
 
-def run(cfg, hs, tally, now, mode="auto", send=send_alert, submit=submit_tally_form):
+def run(cfg, hs, tally, now, mode="auto", send=send_alert, submit=submit_tally_form, since=None):
     """mode: auto (canary always, daily checks once a day), canary, daily, all.
     returns the list of alerts that were sent (heartbeat not included)."""
     alerts = []
@@ -513,9 +530,10 @@ def run(cfg, hs, tally, now, mode="auto", send=send_alert, submit=submit_tally_f
         canary = guarded("canary", lambda: check_canary(hs, tally, cfg, now, submit=submit), alerts)
     daily = mode in ("daily", "all") or (mode == "auto" and daily_due(now, cfg))
     if daily:
-        since, until = day_window(now, client_tz(cfg))
-        leads = guarded("leads in vs out", lambda: check_leads_in_vs_out(hs, tally, cfg, since, until), alerts)
-        fill = guarded("fill rate", lambda: check_fill_rate(hs, cfg, now), alerts)
+        # normally "yesterday". with since (drills), "everything from since until now"
+        start, end = (since, now) if since else day_window(now, client_tz(cfg))
+        leads = guarded("leads in vs out", lambda: check_leads_in_vs_out(hs, tally, cfg, start, end), alerts)
+        fill = guarded("fill rate", lambda: check_fill_rate(hs, cfg, now, (start, end)), alerts)
     tag = f"lead-leak [{cfg['client_name']}]" if cfg.get("client_name") else "lead-leak"
     for a in alerts:
         send(a.replace("lead-leak", tag, 1))
@@ -536,6 +554,7 @@ def main(argv=None):
     ap.add_argument("--config", default="config.yaml")
     ap.add_argument("--mode", default="auto", choices=["auto", "canary", "daily", "all"])
     ap.add_argument("--dry-run", action="store_true", help="print alerts instead of sending them")
+    ap.add_argument("--since", default="", help="drills: check from this local time, e.g. '2026-11-28 22:10'")
     args = ap.parse_args(argv)
 
     if os.path.exists(".env"):  # tiny .env loader, no extra dependency
@@ -560,7 +579,10 @@ def main(argv=None):
         send_alert(text, dry_run=args.dry_run)
 
     try:
-        alerts = run(cfg, hs, tally, dt.datetime.now(dt.timezone.utc), args.mode, send)
+        since = parse_since(args.since, cfg) if args.since else None
+        if since:
+            log(f"drill window: since {args.since} ({client_tz(cfg)})")
+        alerts = run(cfg, hs, tally, dt.datetime.now(dt.timezone.utc), args.mode, send, since=since)
     except ApiError as e:  # telegram itself failed: fail the action so github emails you
         log(f"could not send alert: {e}")
         return 1

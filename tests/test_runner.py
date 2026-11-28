@@ -110,3 +110,45 @@ def test_top_level_timezone_wins():
     assert ll.client_tz({"timezone": "Asia/Kolkata", "checks": {"timezone": "UTC"}}) == "Asia/Kolkata"
     assert ll.client_tz({"checks": {"timezone": "Europe/Berlin"}}) == "Europe/Berlin"
     assert ll.client_tz({}) == "UTC"
+
+
+def test_since_window_catches_todays_break():
+    # a lead that never landed 30 min ago: invisible to "yesterday", caught with since
+    cfg = dict(CFG, timezone="Asia/Kolkata")
+    now = dt.datetime(2026, 11, 28, 17, 0, tzinfo=dt.timezone.utc)          # 22:30 ist
+    subs = [{"id": "s1", "email": "lost@x.com", "submittedAt": "2026-11-28T16:45:00Z"}]  # 22:15 ist
+    hs, tally = clients(subs=subs)
+    sent = []
+    ll.run(cfg, hs, tally, now, mode="daily", send=sent.append)
+    assert not any("never reached" in s for s in sent)
+    hs, tally = clients(subs=subs)
+    sent = []
+    since = ll.parse_since("2026-11-28 22:10", cfg)
+    ll.run(cfg, hs, tally, now, mode="daily", send=sent.append, since=since)
+    assert any("1 of 1 leads from 2026-11-28 22:10 onwards never reached hubspot: lost@x.com" in s for s in sent)
+
+
+def test_parse_since_and_labels():
+    cfg = {"timezone": "Asia/Kolkata"}
+    since = ll.parse_since("2026-11-28 22:10", cfg)
+    assert since == dt.datetime(2026, 11, 28, 16, 40, tzinfo=dt.timezone.utc)
+    assert ll.window_label(since, since + dt.timedelta(hours=1), cfg) == "2026-11-28 22:10 onwards"
+    day_start = ll.parse_since("2026-11-27 00:00", cfg)
+    assert ll.window_label(day_start, day_start + dt.timedelta(days=1), cfg) == "2026-11-27"
+
+
+def test_fill_rate_since_window_uses_7_days_before_as_baseline():
+    rows = []
+    for i in range(5):  # normal enriched leads, earlier today
+        rows.append({"id": f"b{i}", "email": f"b{i}@x.com", "createdate": "2026-11-28T10:00:00Z",
+                     "jobtitle": "cto"})
+    for i in range(4):  # after the break: blank
+        rows.append({"id": f"y{i}", "email": f"y{i}@x.com", "createdate": "2026-11-28T16:50:00Z",
+                     "jobtitle": ""})
+    cfg = dict(CFG, timezone="Asia/Kolkata")
+    hs = ll.HubSpot("t", fake_hubspot(rows))
+    since = ll.parse_since("2026-11-28 22:10", cfg)
+    now = dt.datetime(2026, 11, 28, 17, 0, tzinfo=dt.timezone.utc)
+    alerts, summary = ll.check_fill_rate(hs, cfg, now, (since, now))
+    assert summary == {"fill": 0.0, "baseline": 100.0, "n": 4}
+    assert "filled on 0% of 4 new contacts from 2026-11-28 22:10 onwards, vs 100% the 7 days before" in alerts[0]

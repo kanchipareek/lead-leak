@@ -3,29 +3,39 @@
 break the lead flow on purpose, one way at a time, and write down what actually happened.
 only real numbers from real runs. a blank cell means it hasn't been run yet.
 
-setup under test: tally form → n8n cloud → deepline (placeholder for now) → hubspot (free), owner assigned.
-lead-leak on github actions, cron every 2h at :17 utc (:47 past odd hours ist). canary polls hubspot every 60s,
-so canary times are accurate to ~1 min. daily checks run once, first run after 08:00 ist.
+setup under test: tally form → n8n cloud → enrichment step → hubspot (free), owner assigned.
+
+## how the runs were triggered (read this before the numbers)
+
+for speed, every row below was triggered **by hand** right after the break ("run workflow" in github actions),
+not by the 2h cron. so "minutes to alert" = how long lead-leak's check takes once it runs.
+
+on the real schedule (cron every 2h) add the wait for the next run: **0 to ~2h, plus whatever delay github adds**.
+the canary waits up to 20 min for a lead before calling it missing, so anything that stops leads landing
+takes ~20+ min to alert even when triggered by hand.
+
+daily checks normally look at yesterday. for the drill they were run with `since` = the break time,
+so they look at everything from the break until the run.
 
 ## how each round works
 
 1. note the exact time you break it (ist, from your phone).
-2. leave it broken. don't trigger lead-leak by hand, let the cron find it.
+2. right away: actions → lead-leak → run workflow, with the mode below. for daily-check rounds, put the break time in `since`.
 3. note the time of the first lead-leak telegram alert about it, and whether n8n's own error alert fired.
-4. fix it right after the alert. note anything weird.
+4. fix it right after. note anything weird.
 5. minutes to alert = alert time − break time.
 
 ## results
 
-| # | what broke | n8n's own alert fired? | lead-leak caught it? (which check) | minutes to alert |
-|---|---|---|---|---|
-| 1 | lead workflow deactivated (n8n cloud, no container to stop) | | | |
-| 2 | n8n's hubspot key revoked | | | |
-| 3 | enrichment returns empty | | | |
-| 4 | hubspot property n8n writes to removed | | | |
-| 5 | owner deactivated | | | |
-| 6 | form stops requiring email | | | |
-| 7 | same lead submitted twice | | | |
+| # | what broke | how run | n8n's own alert fired? | lead-leak caught it? (which check) | minutes to alert |
+|---|---|---|---|---|---|
+| 1 | lead workflow deactivated (n8n cloud, no container to stop) | manual, `canary` | | | |
+| 2 | n8n's hubspot key revoked | manual, `canary` | | | |
+| 3 | enrichment returns empty | manual, `daily` + `since` | | | |
+| 4 | hubspot property n8n writes to removed | manual, `canary` | | | |
+| 5 | owner deactivated | manual, `canary` | | | |
+| 6 | form stops requiring email | manual, `daily` + `since` | | | |
+| 7 | same lead submitted twice | manual, `daily` + `since` | | | |
 
 ## log
 
