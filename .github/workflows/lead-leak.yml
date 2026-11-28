@@ -30,24 +30,27 @@ jobs:
           python-version: "3.12"
           cache: pip
 
+      - name: write config
+        id: cfg
+        env:
+          LEAD_LEAK_CONFIG: ${{ vars.LEAD_LEAK_CONFIG }}
+        run: |
+          if [ ! -f config.yaml ] && [ -z "$LEAD_LEAK_CONFIG" ]; then
+            echo "::warning::not set up yet: add the LEAD_LEAK_CONFIG variable (see readme). skipping."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          [ -f config.yaml ] || printf '%s\n' "$LEAD_LEAK_CONFIG" > config.yaml
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+
       - name: install
+        if: steps.cfg.outputs.ok == 'true'
         run: |
           pip install -r requirements.txt
           python -m playwright install --with-deps chromium
 
-      - name: write config
-        env:
-          LEAD_LEAK_CONFIG: ${{ vars.LEAD_LEAK_CONFIG }}
-        run: |
-          if [ ! -f config.yaml ]; then
-            if [ -z "$LEAD_LEAK_CONFIG" ]; then
-              echo "no config.yaml in the repo and no LEAD_LEAK_CONFIG variable set" >&2
-              exit 1
-            fi
-            printf '%s\n' "$LEAD_LEAK_CONFIG" > config.yaml
-          fi
-
       - name: run
+        if: steps.cfg.outputs.ok == 'true'
         env:
           HUBSPOT_TOKEN: ${{ secrets.HUBSPOT_TOKEN }}
           TALLY_API_KEY: ${{ secrets.TALLY_API_KEY }}
