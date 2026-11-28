@@ -216,10 +216,14 @@ def day_window(now, tz_name="UTC", days_back=1):
     return start.astimezone(dt.timezone.utc), end.astimezone(dt.timezone.utc)
 
 
+def client_tz(cfg):
+    """top-level `timezone` (per client). falls back to the old checks.timezone, then utc."""
+    return cfg.get("timezone") or cfg.get("checks", {}).get("timezone") or "UTC"
+
+
 def local_day(when, cfg):
     from zoneinfo import ZoneInfo
-    tz = ZoneInfo(cfg.get("checks", {}).get("timezone", "UTC"))
-    return when.astimezone(tz).strftime("%Y-%m-%d")
+    return when.astimezone(ZoneInfo(client_tz(cfg))).strftime("%Y-%m-%d")
 
 
 def sample(items, n=3):
@@ -314,7 +318,7 @@ def check_fill_rate(hs, cfg, now):
     max_drop = checks.get("max_drop_pts", 30)
     portal = cfg["hubspot"]["portal_id"]
 
-    y_start, y_end = day_window(now, checks.get("timezone", "UTC"))
+    y_start, y_end = day_window(now, client_tz(cfg))
     b_start = y_start - dt.timedelta(days=7)
     rows = [r for r in hs.created_between(b_start, y_end, fields + ["createdate"])
             if not is_canary(r.get("properties", {}).get("email"))]
@@ -460,8 +464,12 @@ REQUIRED_ENV = ("HUBSPOT_TOKEN", "TALLY_API_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRA
 
 
 def daily_due(now, cfg):
-    """true for the one run (on a 2h cron) that lands in [daily_hour_utc, +2h)."""
-    hour = cfg.get("checks", {}).get("daily_hour_utc", 8)
+    """true for the one run (on a 2h cron) that lands in [daily_hour, +2h) in the client's timezone."""
+    from zoneinfo import ZoneInfo
+    if "daily_hour" in cfg:
+        local = now.astimezone(ZoneInfo(client_tz(cfg)))
+        return ((local.hour + local.minute / 60) - cfg["daily_hour"]) % 24 < 2
+    hour = cfg.get("checks", {}).get("daily_hour_utc", 8)  # old config style
     return (now.hour - hour) % 24 < 2
 
 
@@ -505,13 +513,14 @@ def run(cfg, hs, tally, now, mode="auto", send=send_alert, submit=submit_tally_f
         canary = guarded("canary", lambda: check_canary(hs, tally, cfg, now, submit=submit), alerts)
     daily = mode in ("daily", "all") or (mode == "auto" and daily_due(now, cfg))
     if daily:
-        since, until = day_window(now, cfg.get("checks", {}).get("timezone", "UTC"))
+        since, until = day_window(now, client_tz(cfg))
         leads = guarded("leads in vs out", lambda: check_leads_in_vs_out(hs, tally, cfg, since, until), alerts)
         fill = guarded("fill rate", lambda: check_fill_rate(hs, cfg, now), alerts)
+    tag = f"lead-leak [{cfg['client_name']}]" if cfg.get("client_name") else "lead-leak"
     for a in alerts:
-        send(a)
+        send(a.replace("lead-leak", tag, 1))
     if daily:
-        send(heartbeat(alerts, canary, leads, fill))
+        send(heartbeat(alerts, canary, leads, fill).replace("lead-leak", tag, 1))
     if not alerts:
         log("all good")
     return alerts

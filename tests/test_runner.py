@@ -88,3 +88,25 @@ def test_main_exits_2_without_env(monkeypatch, tmp_path, capsys):
     monkeypatch.chdir(tmp_path)
     assert ll.main(["--config", "nope.yaml"]) == 2
     assert "missing env vars: HUBSPOT_TOKEN" in capsys.readouterr().err
+
+
+def test_daily_hour_is_local_time():
+    cfg = {"timezone": "Asia/Kolkata", "daily_hour": 8}
+    assert ll.daily_due(dt.datetime(2026, 11, 28, 2, 47, tzinfo=dt.timezone.utc), cfg)      # 08:17 ist
+    assert ll.daily_due(dt.datetime(2026, 11, 28, 4, 17, tzinfo=dt.timezone.utc), cfg)      # 09:47 ist
+    assert not ll.daily_due(dt.datetime(2026, 11, 28, 4, 47, tzinfo=dt.timezone.utc), cfg)  # 10:17 ist
+    assert not ll.daily_due(dt.datetime(2026, 11, 28, 2, 17, tzinfo=dt.timezone.utc), cfg)  # 07:47 ist
+
+
+def test_client_name_tags_every_message():
+    cfg = dict(CFG, client_name="acme")
+    hs, tally = clients()
+    sent = []
+    ll.run(cfg, hs, tally, at(8), send=sent.append, submit=lambda c, e: None)
+    assert sent and all(s.startswith("lead-leak [acme]") for s in sent)
+
+
+def test_top_level_timezone_wins():
+    assert ll.client_tz({"timezone": "Asia/Kolkata", "checks": {"timezone": "UTC"}}) == "Asia/Kolkata"
+    assert ll.client_tz({"checks": {"timezone": "Europe/Berlin"}}) == "Europe/Berlin"
+    assert ll.client_tz({}) == "UTC"

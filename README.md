@@ -26,7 +26,7 @@ you need: a tally form that posts to n8n by webhook, n8n writing contacts to hub
 
 **5. fork/clone this repo and add settings (5 min).**
 - repo → settings → secrets and variables → actions → **secrets**: `HUBSPOT_TOKEN`, `TALLY_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`.
-- same page → **variables** → `LEAD_LEAK_CONFIG`: paste your filled-in [`config.example.yaml`](config.example.yaml).
+- same page → **variables** → `LEAD_LEAK_CONFIG`: paste your filled-in [`config.example.yaml`](config.example.yaml). one config per client: set `client_name`, `timezone` and `daily_hour` (local time) at the top.
 - actions tab → lead-leak → run workflow → mode `all`. you should get a heartbeat in telegram.
 
 run locally instead: `cp .env.example .env`, `cp config.example.yaml config.yaml`, fill both, then

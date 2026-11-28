@@ -1,18 +1,23 @@
-# copy to config.yaml and fill in. no secrets in here, those go in .env.
+# one file per client. copy to config.yaml (local) or paste into the LEAD_LEAK_CONFIG
+# github variable. no secrets in here, those go in .env / github secrets.
+
+client_name: "acme"              # optional. shows in every alert: "lead-leak [acme]: ..."
+timezone: "Asia/Kolkata"         # the client's timezone. "yesterday" and daily_hour use it
+daily_hour: 8                    # local hour for checks 2+3 and the heartbeat (0-23)
 
 hubspot:
-  portal_id: "12345678"          # used to build record links in alerts
+  portal_id: "12345678"          # number in any hubspot url: app.hubspot.com/contacts/<this>/...
   owner_property: hubspot_owner_id
-  enriched_fields:               # 2-3 properties your enrichment step fills
+  enriched_fields:               # properties your enrichment step fills. not ones the form fills
     - jobtitle
-    - company
+    - linkedin_url
 
 tally:
-  form_id: "wXyZ12"              # from tally.so/r/<form_id>
+  form_id: "wXyZ12"              # the code at the end of tally.so/r/<form_id>
   form_url: "https://tally.so/r/wXyZ12"
-  email_field_label: "Email"     # label of the email question, as shown on the form
-  fill:                          # other fields the canary types in, label -> value
-    "First name": "lead-leak canary"
+  email_field_label: "Email"     # label of the email question, exactly as on the form
+  fill:                          # every other required field: label -> what the canary types
+    "Name": "lead-leak canary"
 
 canary:
   email_domain: "example.com"    # canary email = leadleak+canary-<timestamp>@this domain
@@ -20,8 +25,6 @@ canary:
   poll_sec: 60
 
 checks:
-  timezone: "UTC"                # "yesterday" is a calendar day in this zone, e.g. "Asia/Kolkata"
-  daily_hour_utc: 8              # checks 2+3 and the heartbeat run in the first run after this hour
   max_missing: 0                 # check 2: alert if more submissions than this never landed
   max_drop_pts: 30               # check 3: alert if fill rate drops this many points vs 7-day baseline
   min_sample: 3                  # check 3: skip if fewer new contacts than this
