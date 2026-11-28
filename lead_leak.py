@@ -345,3 +345,110 @@ def check_fill_rate(hs, cfg, now):
             alerts.append(f"lead-leak: {', '.join(dead)} blank on all {len(yday)} new contacts from {day} "
                           f"and the 7 days before. does the property still exist? {example}".rstrip())
     return alerts, summary
+
+
+# ---------------------------------------------------------------- check 1: canary
+
+def canary_email(now, domain):
+    return f"{CANARY_PREFIX}{now:%Y%m%dt%H%M%S}@{domain}"
+
+
+def submit_tally_form(cfg, email):
+    """fill and submit the real tally form in headless chromium. raises on failure.
+
+    single-page forms only. fields are found by their label (or placeholder) text.
+    """
+    from playwright.sync_api import sync_playwright
+
+    tcfg = cfg["tally"]
+    values = {tcfg.get("email_field_label", "Email"): email, **tcfg.get("fill", {})}
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=os.environ.get("LEAD_LEAK_CHROMIUM") or None)
+        try:
+            page = browser.new_page()
+            page.goto(tcfg["form_url"], wait_until="networkidle", timeout=60_000)
+            for label, value in values.items():
+                field = page.get_by_label(label, exact=False)
+                if field.count() == 0:
+                    field = page.get_by_placeholder(label, exact=False)
+                if field.count() == 0:
+                    raise RuntimeError(f"field '{label}' not found on the form")
+                field.first.fill(value)
+            button = page.get_by_role("button", name=re.compile(tcfg.get("submit_text", "submit"), re.I))
+            with page.expect_response(lambda r: r.request.method == "POST", timeout=30_000) as resp:
+                button.first.click()
+            if resp.value.status >= 400:
+                raise RuntimeError(f"form post returned {resp.value.status}")
+        finally:
+            browser.close()
+
+
+def check_canary(hs, tally, cfg, now, submit=submit_tally_form, sleep=None, clock=None):
+    """submit a marked test lead, wait for it in hubspot, check its owner, clean up.
+
+    returns (alerts, summary). summary["canary"] is OK, MISSING, NO_OWNER, OWNER_INACTIVE or SUBMIT_FAILED.
+    """
+    import time
+    sleep = sleep or time.sleep
+    clock = clock or time.monotonic
+    ccfg = cfg.get("canary", {})
+    owner_prop = cfg["hubspot"].get("owner_property", "hubspot_owner_id")
+    portal = cfg["hubspot"]["portal_id"]
+    timeout = ccfg.get("timeout_min", 20) * 60
+    poll = ccfg.get("poll_sec", 60)
+    email = canary_email(now, ccfg["email_domain"])
+
+    log(f"canary: submitting {email}")
+    try:
+        submit(cfg, email)
+    except Exception as e:  # anything: playwright timeout, field missing, tally down
+        msg = redact(str(e)).splitlines()[0][:150] if str(e) else e.__class__.__name__
+        return ([f"lead-leak canary: couldn't submit the test lead to the form ({msg}) "
+                 f"{cfg['tally']['form_url']}"], {"canary": "SUBMIT_FAILED"})
+
+    started = clock()
+    contact = None
+    while True:
+        rows = hs.search([{"propertyName": "email", "operator": "EQ", "value": email}], ["email", owner_prop])
+        if rows:
+            contact = rows[0]
+            break
+        if clock() - started >= timeout:
+            break
+        sleep(poll)
+    minutes = round((clock() - started) / 60, 1)
+
+    if contact is None:
+        verdict = "MISSING"
+        alerts = [f"lead-leak canary: test lead {email} didn't reach hubspot within "
+                  f"{timeout // 60} min. form -> n8n -> hubspot is broken somewhere"]
+    else:
+        url = record_url(portal, contact["id"])
+        owner_id = contact.get("properties", {}).get(owner_prop)
+        if not owner_id:
+            verdict, alerts = "NO_OWNER", [f"lead-leak canary: test lead landed in {minutes} min "
+                                           f"but has no owner {url}"]
+        elif hs.owner_status(owner_id) != "active":
+            verdict, alerts = "OWNER_INACTIVE", [f"lead-leak canary: test lead landed in {minutes} min "
+                                                 f"but its owner is inactive or deleted {url}"]
+        else:
+            verdict, alerts = "OK", []
+    log(f"canary: {verdict} after {minutes} min")
+
+    cleanup_canary(hs, tally, cfg, email, contact, now)
+    return alerts, {"canary": verdict, "minutes": minutes}
+
+
+def cleanup_canary(hs, tally, cfg, email, contact, now):
+    """best effort. a failed cleanup is logged, never alerted: the canary is excluded from checks anyway."""
+    try:
+        if contact:
+            hs.archive(contact["id"])
+        form_id = cfg["tally"]["form_id"]
+        label = cfg["tally"].get("email_field_label", "Email")
+        until = dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=1)
+        for s in tally.submissions(form_id, now - dt.timedelta(minutes=5), until, label):
+            if s["email"] == email.lower():
+                tally.delete(form_id, s["id"])
+    except Exception as e:
+        log(f"canary cleanup failed (harmless, delete it by hand): {e}")
