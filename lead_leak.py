@@ -196,3 +196,87 @@ def send_alert(text, token=None, chat_id=None, session=None, dry_run=False):
     call(s, "POST", f"{TELEGRAM_API}/bot{token}/sendMessage",
          json={"chat_id": chat_id, "text": text, "disable_web_page_preview": True})
     log(f"alert sent: {text}")
+
+
+# ---------------------------------------------------------------- shared bits
+
+CANARY_PREFIX = "leadleak+canary-"
+
+
+def is_canary(email):
+    return bool(email) and email.lower().startswith(CANARY_PREFIX)
+
+
+def day_window(now, tz_name="UTC", days_back=1):
+    """[start, end) of the calendar day `days_back` days before `now`, in tz, returned in utc."""
+    from zoneinfo import ZoneInfo
+    local = now.astimezone(ZoneInfo(tz_name))
+    end = local.replace(hour=0, minute=0, second=0, microsecond=0) - dt.timedelta(days=days_back - 1)
+    start = end - dt.timedelta(days=1)
+    return start.astimezone(dt.timezone.utc), end.astimezone(dt.timezone.utc)
+
+
+def sample(items, n=3):
+    items = list(items)
+    more = f" (+{len(items) - n} more)" if len(items) > n else ""
+    return ", ".join(items[:n]) + more
+
+
+# ---------------------------------------------------------------- check 2: leads in vs out
+
+def check_leads_in_vs_out(hs, tally, cfg, since, until):
+    """yesterday's form submissions vs what actually landed in hubspot.
+
+    a submission counts as landed when a contact with that email exists, was modified
+    at or after the submission (so an old contact doesn't hide a dead flow), and has
+    an active owner. matched by email, so a duplicate submission is not a gap.
+    returns (alerts, summary).
+    """
+    owner_prop = cfg["hubspot"].get("owner_property", "hubspot_owner_id")
+    portal = cfg["hubspot"]["portal_id"]
+    form_id = cfg["tally"]["form_id"]
+    label = cfg["tally"].get("email_field_label", "Email")
+    day = since.strftime("%Y-%m-%d")
+    tally_link = f"https://tally.so/forms/{form_id}/submissions"
+
+    subs = [s for s in tally.submissions(form_id, since, until, label) if not is_canary(s["email"])]
+    no_email = [s for s in subs if not s["email"]]
+
+    first_seen = {}
+    for s in subs:
+        if s["email"]:
+            first_seen[s["email"]] = min(s["submitted_at"], first_seen.get(s["email"], s["submitted_at"]))
+
+    found = hs.by_emails(first_seen, [owner_prop, "lastmodifieddate"])
+    missing, no_owner, bad_owner, landed = [], [], [], []
+    for email, submitted_at in sorted(first_seen.items()):
+        contact = found.get(email)
+        modified = (contact or {}).get("properties", {}).get("lastmodifieddate")
+        if not contact or not modified or parse_time(modified) < submitted_at:
+            missing.append(email)
+            continue
+        url = record_url(portal, contact["id"])
+        owner_id = contact["properties"].get(owner_prop)
+        if not owner_id:
+            no_owner.append(url)
+        elif hs.owner_status(owner_id) != "active":
+            bad_owner.append(url)
+        else:
+            landed.append(email)
+
+    alerts = []
+    max_missing = cfg.get("checks", {}).get("max_missing", 0)
+    if len(missing) > max_missing:
+        alerts.append(f"lead-leak: {len(missing)} of {len(first_seen)} leads from {day} never reached "
+                      f"hubspot: {sample(missing)} {tally_link}")
+    if no_owner:
+        alerts.append(f"lead-leak: {len(no_owner)} leads from {day} have no owner: {sample(no_owner)}")
+    if bad_owner:
+        alerts.append(f"lead-leak: {len(bad_owner)} leads from {day} are owned by an inactive "
+                      f"or deleted user: {sample(bad_owner)}")
+    if no_email:
+        alerts.append(f"lead-leak: {len(no_email)} form submissions from {day} had no email, "
+                      f"so they can't be matched or routed {tally_link}")
+
+    summary = {"in": len(first_seen) + len(no_email), "landed": len(landed)}
+    return alerts, summary

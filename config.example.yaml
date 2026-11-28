@@ -20,6 +20,7 @@ canary:
   poll_sec: 60
 
 checks:
+  timezone: "UTC"                # "yesterday" is a calendar day in this zone, e.g. "Asia/Kolkata"
   daily_hour_utc: 8              # checks 2+3 and the heartbeat run in the first run after this hour
   max_missing: 0                 # check 2: alert if more submissions than this never landed
   max_drop_pts: 30               # check 3: alert if fill rate drops this many points vs 7-day baseline
