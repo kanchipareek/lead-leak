@@ -103,3 +103,13 @@ def test_day_window_in_local_timezone():
     start, end = ll.day_window(now, "Asia/Kolkata")
     assert start == dt.datetime(2026, 11, 26, 18, 30, tzinfo=dt.timezone.utc)
     assert end == dt.datetime(2026, 11, 27, 18, 30, tzinfo=dt.timezone.utc)
+
+
+def test_day_label_uses_local_timezone():
+    cfg = dict(CFG, checks={"max_missing": 0, "timezone": "Asia/Kolkata"})
+    since = dt.datetime(2026, 11, 26, 18, 30, tzinfo=dt.timezone.utc)
+    until = dt.datetime(2026, 11, 27, 18, 30, tzinfo=dt.timezone.utc)
+    hs = ll.HubSpot("t", fake_hubspot([], ACTIVE))
+    tally = ll.Tally("k", fake_tally([sub("s1", "lost@x.com", "2026-11-27T05:00:00Z")]))
+    alerts, _ = ll.check_leads_in_vs_out(hs, tally, cfg, since, until)
+    assert "from 2026-11-27" in alerts[0]

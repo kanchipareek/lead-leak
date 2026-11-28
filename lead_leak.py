@@ -216,6 +216,12 @@ def day_window(now, tz_name="UTC", days_back=1):
     return start.astimezone(dt.timezone.utc), end.astimezone(dt.timezone.utc)
 
 
+def local_day(when, cfg):
+    from zoneinfo import ZoneInfo
+    tz = ZoneInfo(cfg.get("checks", {}).get("timezone", "UTC"))
+    return when.astimezone(tz).strftime("%Y-%m-%d")
+
+
 def sample(items, n=3):
     items = list(items)
     more = f" (+{len(items) - n} more)" if len(items) > n else ""
@@ -236,7 +242,7 @@ def check_leads_in_vs_out(hs, tally, cfg, since, until):
     portal = cfg["hubspot"]["portal_id"]
     form_id = cfg["tally"]["form_id"]
     label = cfg["tally"].get("email_field_label", "Email")
-    day = since.strftime("%Y-%m-%d")
+    day = local_day(since, cfg)
     tally_link = f"https://tally.so/forms/{form_id}/submissions"
 
     subs = [s for s in tally.submissions(form_id, since, until, label) if not is_canary(s["email"])]
@@ -279,4 +285,63 @@ def check_leads_in_vs_out(hs, tally, cfg, since, until):
                       f"so they can't be matched or routed {tally_link}")
 
     summary = {"in": len(first_seen) + len(no_email), "landed": len(landed)}
+    return alerts, summary
+
+
+# ---------------------------------------------------------------- check 3: field fill rate
+
+def is_filled(contact, field):
+    value = contact.get("properties", {}).get(field)
+    return value is not None and str(value).strip() != ""
+
+
+def fill_rate(contacts, fields):
+    """% of contacts where every field is filled. None if no contacts."""
+    if not contacts:
+        return None
+    full = sum(1 for c in contacts if all(is_filled(c, f) for f in fields))
+    return 100.0 * full / len(contacts)
+
+
+def check_fill_rate(hs, cfg, now):
+    """% of yesterday's new contacts with all enriched fields filled, vs the 7 days before.
+
+    one query covers both windows. returns (alerts, summary).
+    """
+    fields = cfg["hubspot"]["enriched_fields"]
+    checks = cfg.get("checks", {})
+    min_sample = checks.get("min_sample", 3)
+    max_drop = checks.get("max_drop_pts", 30)
+    portal = cfg["hubspot"]["portal_id"]
+
+    y_start, y_end = day_window(now, checks.get("timezone", "UTC"))
+    b_start = y_start - dt.timedelta(days=7)
+    rows = [r for r in hs.created_between(b_start, y_end, fields + ["createdate"])
+            if not is_canary(r.get("properties", {}).get("email"))]
+    yday = [r for r in rows if parse_time(r["properties"]["createdate"]) >= y_start]
+    base = [r for r in rows if parse_time(r["properties"]["createdate"]) < y_start]
+
+    y_rate, b_rate = fill_rate(yday, fields), fill_rate(base, fields)
+    summary = {"fill": y_rate, "baseline": b_rate, "n": len(yday)}
+    if len(yday) < min_sample:
+        return [], summary
+
+    blanks = {f: [r for r in yday if not is_filled(r, f)] for f in fields}
+    worst = max(fields, key=lambda f: len(blanks[f]))
+    example = record_url(portal, blanks[worst][0]["id"]) if blanks[worst] else ""
+    day = local_day(y_start, cfg)
+
+    alerts = []
+    if len(base) >= min_sample and b_rate - y_rate >= max_drop:
+        alerts.append(f"lead-leak: enriched fields filled on {y_rate:.0f}% of {len(yday)} new contacts "
+                      f"from {day}, vs {b_rate:.0f}% the 7 days before. emptiest: {worst} "
+                      f"({len(blanks[worst])}/{len(yday)} blank) {example}".rstrip())
+    else:
+        # no baseline drop, but a field blank on every single contact usually means the
+        # property was deleted/renamed or enrichment never worked. baseline can't catch that.
+        dead = [f for f in fields if len(blanks[f]) == len(yday)
+                and all(not is_filled(r, f) for r in base)]
+        if dead:
+            alerts.append(f"lead-leak: {', '.join(dead)} blank on all {len(yday)} new contacts from {day} "
+                          f"and the 7 days before. does the property still exist? {example}".rstrip())
     return alerts, summary
