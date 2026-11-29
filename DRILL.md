@@ -32,7 +32,7 @@ so they look at everything from the break until the run.
 | 1 | lead workflow unpublished (n8n cloud, no container to stop) | manual, `canary` | no | yes, canary | 23 |
 | 2 | n8n's hubspot key deleted | manual, `canary` | yes, 2 min (needs a lead to come in) | yes, canary | 22 |
 | 3 | enrichment returns empty | manual, `daily` + `since` | | | |
-| 4 | hubspot property n8n writes to removed | manual, `canary` | | | |
+| 4 | n8n writes to a hubspot property that doesn't exist | manual, `canary` | yes, 1 min (needs a lead to come in) | yes, canary | 21 |
 | 5 | owner deactivated | manual, `canary` | | | |
 | 6 | form stops requiring email | manual, `daily` + `since` | | | |
 | 7 | same lead submitted twice | manual, `daily` + `since` | | | |
@@ -79,3 +79,13 @@ the daily heartbeat is how you notice if it stops completely.
 - n8n won this one, 2 min vs 22. honest caveat: n8n only errored because the canary sent a lead at 11:32.
   n8n can only notice a dead key when a lead comes in, so with real traffic its alert comes with the next real lead.
   the canary makes that happen on a schedule.
+
+### 2026-11-29 · drill 4: n8n writes to a property that doesn't exist
+hubspot doesn't let you rename a property's internal name, so the real version of this break is n8n writing to a
+wrong or deleted property. done by changing the custom property in n8n's hubspot node from `hs_linkedin_url`
+to `linkedin_link` (expression mode, n8n's editor warns but still publishes).
+- 12:04 ist: published the change. started lead-leak by hand (mode `canary`).
+- 12:05: canary submitted (stamp `20261129t063542` utc = 12:05:42 ist).
+- 12:05: n8n's own alert: `failed at hubspot contact: Bad request - please check your parameters`. hubspot rejected the whole contact, not just the field.
+- 12:25: lead-leak `canary: test lead ... didn't reach hubspot within 20 min`.
+- n8n won again, 1 min vs 21, same caveat as drill 2: n8n only fires when a lead comes in.
