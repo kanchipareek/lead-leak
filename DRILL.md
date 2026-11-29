@@ -61,3 +61,12 @@ fix: the daily checks now have their own cron line and the run decides by which 
 - 09:55: telegram `canary: test lead ... didn't reach hubspot within 20 min`. github also emailed "run failed" at 09:55.
 - n8n's own error alert: nothing. a workflow that isn't running can't error.
 - minutes to alert: 23 (3 to start + 20 canary wait). on the 2h cron, add up to ~2h plus github's delay.
+
+### 2026-11-29 · finding: github's 2h cron dropped most runs
+from the actions list, 28 nov 23:16 ist to 29 nov 11:26 ist. the 2h cron should have fired ~6 times
+(23:47, 01:47, 03:47, 05:47, 07:47, 09:47 ist). it fired twice:
+- 03:13: the 01:47 slot, ~86 min late
+- 08:33: the 07:47 slot, ~46 min late
+the other 4 never ran. github says scheduled runs are best effort and can be delayed or dropped.
+so on free github cron, "every 2h" really means "a few times a day, often an hour or more late".
+the daily heartbeat is how you notice if it stops completely.

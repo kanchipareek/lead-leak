@@ -38,7 +38,7 @@ run locally instead: `cp .env.example .env`, `cp config.example.yaml config.yaml
 
 ## limits (honest)
 
-- **alert speed is cron speed.** a 2h cron means a broken flow is caught 20 min to ~2h20 later. github can delay or skip scheduled runs. daily checks can take up to ~24h.
+- **alert speed is cron speed, and github cron is unreliable.** in our first 12 hours, the 2h cron fired 2 times out of ~6, and both were 46 to 86 min late (see [DRILL.md](DRILL.md)). github calls scheduled runs best effort. so expect "a few times a day", not "every 2h". daily checks can take up to ~24h.
 - **github turns off scheduled workflows after 60 days with no repo activity** (public repos). the heartbeat is how you notice.
 - tally forms must be single page. fields are found by label text.
 - check 2 matches by email. if your flow changes the email before writing to hubspot, those leads will show as missing.
