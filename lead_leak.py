@@ -364,7 +364,7 @@ def check_fill_rate(hs, cfg, now, window=None):
                 and all(not is_filled(r, f) for r in base)]
         if dead:
             alerts.append(f"lead-leak: {', '.join(dead)} blank on all {len(yday)} new contacts from {day} "
-                          f"and the 7 days before. does the property still exist? {example}".rstrip())
+                          f"and the 7 days before. enrichment never filled it, or the property was removed/renamed {example}".rstrip())
     return alerts, summary
 
 
