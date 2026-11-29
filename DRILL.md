@@ -33,7 +33,7 @@ so they look at everything from the break until the run.
 | 2 | n8n's hubspot key deleted | manual, `canary` | yes, 2 min (needs a lead to come in) | yes, canary | 22 |
 | 3 | enrichment returns empty | manual, `daily` + `since` | | | |
 | 4 | n8n writes to a hubspot property that doesn't exist | manual, `canary` | yes, 1 min (needs a lead to come in) | yes, canary | 21 |
-| 5 | owner deactivated | manual, `canary` | | | |
+| 5 | owner deactivated | manual, `canary` | no (run was green) | yes, canary | 2 |
 | 6 | form stops requiring email | manual, `daily` + `since` | | | |
 | 7 | same lead submitted twice | manual, `daily` + `since` | | | |
 
@@ -89,3 +89,11 @@ to `linkedin_link` (expression mode, n8n's editor warns but still publishes).
 - 12:05: n8n's own alert: `failed at hubspot contact: Bad request - please check your parameters`. hubspot rejected the whole contact, not just the field.
 - 12:25: lead-leak `canary: test lead ... didn't reach hubspot within 20 min`.
 - n8n won again, 1 min vs 21, same caveat as drill 2: n8n only fires when a lead comes in.
+
+### 2026-11-29 · drill 5: owner deactivated
+setup: a second hubspot user (free portal allows 2) set as contact owner in n8n.
+- 12:30 ist: deactivated that user in hubspot. started lead-leak by hand (mode `canary`).
+- hubspot accepted the new contact with the deactivated user as owner. n8n's run was green, no error, no alert.
+- 12:32: lead-leak `canary: test lead landed in 1.0 min but its owner is inactive or deleted <record link>`.
+- this is the "green execution, lead goes nowhere" case. it also confirmed live that a deactivated owner shows up
+  in hubspot's owners api with no active userId, which is how lead-leak spots it.
