@@ -19,15 +19,15 @@ and wrote down what happened. full timestamps are in [DRILL.md](DRILL.md).
 one thing to be upfront about: i started lead-leak by hand right after each break. so these minutes are how long the check
 takes once it runs, not how fast the schedule would catch it. on the real schedule you add the wait for the next run.
 
-| # | what i broke | n8n's own alert | lead-leak | minutes |
+| # | what i did | did n8n tell me? | lead-leak | mins |
 |---|---|---|---|---|
-| 1 | unpublished the workflow | nothing | caught it | 23 |
-| 2 | deleted n8n's hubspot key | 2 min* | caught it | 22 |
-| 3 | made enrichment return empty | nothing, run was green | caught it | 5 |
-| 4 | pointed n8n at a property that doesn't exist | 1 min* | caught it | 21 |
-| 5 | deactivated the contact owner | nothing, run was green | caught it | 2 |
-| 6 | made email optional on the form | ~1 min | caught it | 3 |
-| 7 | sent the same lead twice (shouldn't alert) | nothing | no false alarm | - |
+| 1 | turned the workflow off | no | caught it | 23 |
+| 2 | deleted the hubspot key n8n uses | yes, after 2 min* | caught it | 22 |
+| 3 | enrichment sends back nothing | no, said all good | caught it | 5 |
+| 4 | n8n tries to save to a field that doesn't exist | yes, after 1 min* | caught it | 21 |
+| 5 | lead owner got deactivated | no, said all good | caught it | 2 |
+| 6 | email not required on the form anymore | yes, after ~1 min | caught it | 3 |
+| 7 | same lead sent twice (should stay quiet) | no | stayed quiet | - |
 
 \* n8n only errors when a lead comes in. in my test that lead was lead-leak's own test lead.
 
