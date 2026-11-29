@@ -11,7 +11,7 @@ and most people [find out when a rep complains](https://www.reddit.com/r/revops/
 n8n has error alerts, but they live inside n8n. if the workflow isn't running, or it runs fine and writes garbage, nobody tells you.
 so lead-leak doesn't look at n8n at all. it looks at hubspot and asks: did the lead show up, does it have an owner, did enrichment actually fill anything.
 
-## i broke my own flow 7 times
+## results
 
 my setup: tally form → n8n cloud → enrichment step → free hubspot. i broke it on purpose, one way at a time,
 and wrote down what happened. full timestamps are in [DRILL.md](DRILL.md).
@@ -45,7 +45,7 @@ n8n said everything was fine, and this showed up 2 minutes later:
 
 every alert is one line in telegram with a link to the record. there's also a short "all good" message every morning, so if that stops coming i know lead-leak itself died.
 
-## stuff i learned running it for real
+## notes
 
 - **github's free scheduler is flaky.** i set it to run every 2 hours. in the first 12 hours it ran twice, and both runs were 46 to 86 min late.
 - **hubspot's sample contacts mess up the numbers**, so the fill rate only counts leads that came through the form.
