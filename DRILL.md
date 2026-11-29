@@ -30,7 +30,7 @@ so they look at everything from the break until the run.
 | # | what broke | how run | n8n's own alert fired? | lead-leak caught it? (which check) | minutes to alert |
 |---|---|---|---|---|---|
 | 1 | lead workflow unpublished (n8n cloud, no container to stop) | manual, `canary` | no | yes, canary | 23 |
-| 2 | n8n's hubspot key revoked | manual, `canary` | | | |
+| 2 | n8n's hubspot key deleted | manual, `canary` | yes, 2 min (needs a lead to come in) | yes, canary | 22 |
 | 3 | enrichment returns empty | manual, `daily` + `since` | | | |
 | 4 | hubspot property n8n writes to removed | manual, `canary` | | | |
 | 5 | owner deactivated | manual, `canary` | | | |
@@ -70,3 +70,12 @@ from the actions list, 28 nov 23:16 ist to 29 nov 11:26 ist. the 2h cron should 
 the other 4 never ran. github says scheduled runs are best effort and can be delayed or dropped.
 so on free github cron, "every 2h" really means "a few times a day, often an hour or more late".
 the daily heartbeat is how you notice if it stops completely.
+
+### 2026-11-29 · drill 2: n8n's hubspot key deleted
+- 11:30 ist: deleted the service key n8n uses (lead-leak has its own key). started lead-leak by hand (mode `canary`).
+- 11:32: n8n's own alert: `n8n error: lead flow (tally -> hubspot) failed at hubspot contact: Authorization failed - please check your credentials`
+- 11:32: canary submitted (stamp `20261129t060201` utc).
+- 11:52: lead-leak `canary: test lead ... didn't reach hubspot within 20 min`.
+- n8n won this one, 2 min vs 22. honest caveat: n8n only errored because the canary sent a lead at 11:32.
+  n8n can only notice a dead key when a lead comes in, so with real traffic its alert comes with the next real lead.
+  the canary makes that happen on a schedule.
