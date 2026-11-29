@@ -31,7 +31,7 @@ so they look at everything from the break until the run.
 |---|---|---|---|---|---|
 | 1 | lead workflow unpublished (n8n cloud, no container to stop) | manual, `canary` | no | yes, canary | 23 |
 | 2 | n8n's hubspot key deleted | manual, `canary` | yes, 2 min (needs a lead to come in) | yes, canary | 22 |
-| 3 | enrichment returns empty | manual, `daily` + `since` | | | |
+| 3 | enrichment returns empty (simulated step, not live deepline) | manual, `daily` + `since` | no (run was green) | yes, fill rate | 5 |
 | 4 | n8n writes to a hubspot property that doesn't exist | manual, `canary` | yes, 1 min (needs a lead to come in) | yes, canary | 21 |
 | 5 | owner deactivated | manual, `canary` | no (run was green) | yes, canary | 2 |
 | 6 | form stops requiring email | manual, `daily` + `since` | | | |
@@ -97,3 +97,16 @@ setup: a second hubspot user (free portal allows 2) set as contact owner in n8n.
 - 12:32: lead-leak `canary: test lead landed in 1.0 min but its owner is inactive or deleted <record link>`.
 - this is the "green execution, lead goes nowhere" case. it also confirmed live that a deactivated owner shows up
   in hubspot's owners api with no active userId, which is how lead-leak spots it.
+
+### 2026-11-29 · drill 3: enrichment returns empty
+the enrichment step is a placeholder set node in n8n (no live deepline yet). "working" = it fills
+jobtitle + linkedin url with test values; 5 test leads went through it earlier in the day.
+side note: the second owner from drill 5 could not be reactivated on the free portal (hubspot wanted a paid seat),
+so contact owner in n8n was switched back to the main user first.
+- 12:45 ist: cleared both values in the placeholder and published. the run stays green.
+- ~12:46 to 12:50: submitted 3 leads through the form, then started lead-leak by hand (mode `daily`, since `2026-11-29 12:45`).
+- 12:50: lead-leak `enriched fields filled on 0% of 3 new contacts from 2026-11-29 12:45 onwards, vs 83% the 7 days before. emptiest: jobtitle (3/3 blank)`
+  plus heartbeat `3 in / 3 landed · fill 0% of 3 (7d 83%)`.
+- n8n's own alert: none. blank fields aren't an error to n8n.
+- honest caveat: the 5 min includes me filling the form 3 times. check 3 needs at least 3 new leads before it
+  judges (min_sample), and on the schedule it runs once a day. a low-volume client could wait a day or more.
