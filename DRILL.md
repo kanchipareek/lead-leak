@@ -34,7 +34,7 @@ so they look at everything from the break until the run.
 | 3 | enrichment returns empty (simulated step, not live deepline) | manual, `daily` + `since` | no (run was green) | yes, fill rate | 5 |
 | 4 | n8n writes to a hubspot property that doesn't exist | manual, `canary` | yes, 1 min (needs a lead to come in) | yes, canary | 21 |
 | 5 | owner deactivated | manual, `canary` | no (run was green) | yes, canary | 2 |
-| 6 | form stops requiring email | manual, `daily` + `since` | | | |
+| 6 | form stops requiring email | manual, `daily` + `since` | yes, ~1 min | yes, leads in vs out | 3 |
 | 7 | same lead submitted twice | manual, `daily` + `since` | | | |
 
 ## log
@@ -110,3 +110,12 @@ so contact owner in n8n was switched back to the main user first.
 - n8n's own alert: none. blank fields aren't an error to n8n.
 - honest caveat: the 5 min includes me filling the form 3 times. check 3 needs at least 3 new leads before it
   judges (min_sample), and on the schedule it runs once a day. a low-volume client could wait a day or more.
+
+### 2026-11-29 · drill 6: form stops requiring email
+- 16:30 ist: turned "required" off on the email question in tally and published.
+- 16:31: submitted the real form with name + company only.
+- ~16:31: n8n's own alert: `failed at hubspot contact: Invalid identifier: "" is not allowed`. hubspot won't create a contact without an email.
+- 16:31 to 16:33: started lead-leak by hand (mode `daily`, since `2026-11-29 16:30`).
+- 16:33: lead-leak `1 form submissions from 2026-11-29 16:30 onwards had no email, so they can't be matched or routed <tally submissions link>`
+  plus heartbeat `1 in / 0 landed`.
+- both caught it. n8n first, because the lead itself made the step fail.
