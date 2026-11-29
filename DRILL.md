@@ -29,7 +29,7 @@ so they look at everything from the break until the run.
 
 | # | what broke | how run | n8n's own alert fired? | lead-leak caught it? (which check) | minutes to alert |
 |---|---|---|---|---|---|
-| 1 | lead workflow deactivated (n8n cloud, no container to stop) | manual, `canary` | | | |
+| 1 | lead workflow unpublished (n8n cloud, no container to stop) | manual, `canary` | no | yes, canary | 23 |
 | 2 | n8n's hubspot key revoked | manual, `canary` | | | |
 | 3 | enrichment returns empty | manual, `daily` + `since` | | | |
 | 4 | hubspot property n8n writes to removed | manual, `canary` | | | |
@@ -50,3 +50,14 @@ cron, ~09:47 ist. two messages:
 finding: 2 of the 3 "new contacts" were hubspot's sample contacts (brian halligan, maria johnson), not form leads.
 fix: fill rate now only counts contacts whose email came through the form (`fill_scope: form`, the default).
 also confirmed: no leftover canary contact in hubspot from the overnight runs, so canary cleanup works there.
+
+finding: the daily report came at 08:35 ist, not 09:47. github started the 07:47 run ~45 min late, which put it inside
+the "8 to 10am" window, so a late run plus an on-time run could both send a daily report.
+fix: the daily checks now have their own cron line and the run decides by which cron fired, not by the clock.
+
+### 2026-11-29 · drill 1: lead workflow unpublished
+- 09:32 ist: unpublished the lead flow in n8n cloud. started lead-leak by hand (mode `canary`) right after.
+- 09:35: canary submitted (its email stamp: `20261129t040500` utc). github took ~3 min to start the run.
+- 09:55: telegram `canary: test lead ... didn't reach hubspot within 20 min`. github also emailed "run failed" at 09:55.
+- n8n's own error alert: nothing. a workflow that isn't running can't error.
+- minutes to alert: 23 (3 to start + 20 canary wait). on the 2h cron, add up to ~2h plus github's delay.

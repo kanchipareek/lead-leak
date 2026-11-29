@@ -2,7 +2,8 @@ name: lead-leak
 
 on:
   schedule:
-    - cron: "17 */2 * * *"   # every 2h, off the top of the hour (github delays :00 runs the most)
+    - cron: "17 */2 * * *"   # canary every 2h, off the top of the hour (github delays :00 runs the most)
+    - cron: "47 2 * * *"     # daily checks + heartbeat. utc! 02:47 utc = 08:17 ist. change for your timezone
   workflow_dispatch:
     inputs:
       mode:
@@ -60,7 +61,9 @@ jobs:
           TALLY_API_KEY: ${{ secrets.TALLY_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          MODE: ${{ inputs.mode || 'auto' }}
+          # scheduled runs: the daily cron does everything, the 2h cron only the canary.
+          # decided by which cron fired, so a late run can't double or skip the daily report.
+          MODE: ${{ inputs.mode || (github.event.schedule == '47 2 * * *' && 'all') || 'canary' }}
           SINCE: ${{ inputs.since }}
         run: |
           if [ -n "$SINCE" ]; then

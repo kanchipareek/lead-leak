@@ -3,7 +3,8 @@
 
 client_name: "acme"              # optional. shows in every alert: "lead-leak [acme]: ..."
 timezone: "Asia/Kolkata"         # the client's timezone. "yesterday" and daily_hour use it
-daily_hour: 8                    # local hour for checks 2+3 and the heartbeat (0-23)
+daily_hour: 8                    # only for local runs with --mode auto. on github the daily run
+                                 # time is the second cron line in .github/workflows/lead-leak.yml (utc)
 
 hubspot:
   portal_id: "12345678"          # number in any hubspot url: app.hubspot.com/contacts/<this>/...
