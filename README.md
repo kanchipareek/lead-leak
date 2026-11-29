@@ -24,7 +24,7 @@ on the real schedule, add the wait for the next cron run (see limits). full log 
 | 4 | n8n writes to a property that doesn't exist | yes, 1 min* | caught (canary) | 21 |
 | 5 | contact owner deactivated | none, run was green | caught (canary) | 2 |
 | 6 | form stops requiring email | yes, ~1 min | caught (leads in vs out) | 3 |
-| 7 | same lead submitted twice | not run yet | | |
+| 7 | same lead submitted twice (should not alert) | none | no false alarm | n/a |
 
 \* n8n only errors when a lead comes in. here the lead was lead-leak's canary. with real traffic, n8n's alert comes with the next real lead.
 

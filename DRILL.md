@@ -35,7 +35,7 @@ so they look at everything from the break until the run.
 | 4 | n8n writes to a hubspot property that doesn't exist | manual, `canary` | yes, 1 min (needs a lead to come in) | yes, canary | 21 |
 | 5 | owner deactivated | manual, `canary` | no (run was green) | yes, canary | 2 |
 | 6 | form stops requiring email | manual, `daily` + `since` | yes, ~1 min | yes, leads in vs out | 3 |
-| 7 | same lead submitted twice | manual, `daily` + `since` | | | |
+| 7 | same lead submitted twice | manual, `daily` + `since` | none (correct) | no false alarm (correct) | n/a |
 
 ## log
 
@@ -119,3 +119,11 @@ so contact owner in n8n was switched back to the main user first.
 - 16:33: lead-leak `1 form submissions from 2026-11-29 16:30 onwards had no email, so they can't be matched or routed <tally submissions link>`
   plus heartbeat `1 in / 0 landed`.
 - both caught it. n8n first, because the lead itself made the step fail.
+
+### 2026-11-29 · drill 7: same lead submitted twice
+not a break. this checks lead-leak doesn't cry wolf.
+- 16:36 ist: submitted the form twice with the same name, email and company. hubspot kept one contact.
+- started lead-leak by hand (mode `daily`, since `2026-11-29 16:36`, after drill 6's lead).
+- 16:38: lead-leak `ok · 1 in / 1 landed · fill 100% of 1 (7d 56%)`. no problem alert.
+  "1 in" counts unique emails, so the two submissions count as one lead.
+- n8n's own alert: none. hubspot updated the existing contact.
