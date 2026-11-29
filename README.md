@@ -42,6 +42,7 @@ run locally instead: `cp .env.example .env`, `cp config.example.yaml config.yaml
 - **github turns off scheduled workflows after 60 days with no repo activity** (public repos). the heartbeat is how you notice.
 - tally forms must be single page. fields are found by label text.
 - check 2 matches by email. if your flow changes the email before writing to hubspot, those leads will show as missing.
+- **for client work, use a private repo or your own server.** actions logs on a public repo are public. lead-leak keeps lead emails and alert text out of the logs, but client config and run history still shouldn't be public.
 - a failed run turns red on github, and github emails you about failed scheduled runs. that's a free second alert channel.
 
 ## license

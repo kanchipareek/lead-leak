@@ -35,9 +35,19 @@ def redact(text):
     return text
 
 
+EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+
+
+def mask_emails(text):
+    """lead emails never go in logs (github action logs are public on public repos).
+    canary emails stay readable, they're ours."""
+    return EMAIL_RE.sub(lambda m: m.group(0) if m.group(0).lower().startswith("leadleak+canary-")
+                        else "[email]", text)
+
+
 def log(msg):
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    print(redact(f"{stamp} {msg}"), flush=True)
+    print(mask_emails(redact(f"{stamp} {msg}")), flush=True)
 
 
 class ApiError(Exception):
@@ -195,7 +205,7 @@ def send_alert(text, token=None, chat_id=None, session=None, dry_run=False):
     s = session or requests.Session()
     call(s, "POST", f"{TELEGRAM_API}/bot{token}/sendMessage",
          json={"chat_id": chat_id, "text": text, "disable_web_page_preview": True})
-    log(f"alert sent: {text}")
+    log("alert sent")  # the text can hold lead emails and record links, so it only goes to telegram
 
 
 # ---------------------------------------------------------------- shared bits

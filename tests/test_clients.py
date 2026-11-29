@@ -124,3 +124,18 @@ def test_tally_pages_until_has_more_false():
 
 def test_record_url():
     assert ll.record_url("42", "7") == "https://app.hubspot.com/contacts/42/record/0-1/7"
+
+
+def test_log_masks_lead_emails_but_not_canary(capsys):
+    ll.log("missing: ana@acme.com and leadleak+canary-20261129t040500@example.com")
+    out = capsys.readouterr().out
+    assert "ana@acme.com" not in out and "[email]" in out
+    assert "leadleak+canary-20261129t040500@example.com" in out
+
+
+def test_sent_alert_text_not_logged(capsys):
+    from fakes import FakeSession
+    s = FakeSession([("POST", "sendMessage", {"ok": True})])
+    ll.send_alert("lost lead ana@acme.com https://app.hubspot.com/x", token=FAKE_TG, chat_id="1", session=s)
+    out = capsys.readouterr().out
+    assert "ana@acme.com" not in out and "hubspot.com/x" not in out
