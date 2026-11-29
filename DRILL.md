@@ -41,3 +41,12 @@ so they look at everything from the break until the run.
 
 ### 2026-11-28 · first live run (no break)
 manual run, mode `all`. telegram: `lead-leak [kanchi test] ok · canary ok in 1.0 min · 0 in / 0 landed · fill n/a (no new contacts)`
+
+### 2026-11-29 · first scheduled daily run (no break)
+cron, ~09:47 ist. two messages:
+- `hs_linkedin_url blank on all 3 new contacts from 2026-11-28 and the 7 days before`. true: the enrichment step is still a placeholder that writes blanks.
+- heartbeat: `daily: 1 problem(s) above · canary ok in 1.0 min · 1 in / 1 landed · fill 0% of 3 (7d n/a)`
+
+finding: 2 of the 3 "new contacts" were hubspot's sample contacts (brian halligan, maria johnson), not form leads.
+fix: fill rate now only counts contacts whose email came through the form (`fill_scope: form`, the default).
+also confirmed: no leftover canary contact in hubspot from the overnight runs, so canary cleanup works there.

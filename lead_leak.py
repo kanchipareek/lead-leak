@@ -324,10 +324,12 @@ def fill_rate(contacts, fields):
     return 100.0 * full / len(contacts)
 
 
-def check_fill_rate(hs, cfg, now, window=None):
+def check_fill_rate(hs, cfg, now, window=None, tally=None):
     """% of yesterday's new contacts with all enriched fields filled, vs the 7 days before.
 
-    one query covers both windows. returns (alerts, summary).
+    with tally given, only contacts whose email came in through the form count, so sample
+    contacts and ones reps add by hand don't skew it (checks.fill_scope: all turns that off).
+    one hubspot query covers both windows. returns (alerts, summary).
     """
     fields = cfg["hubspot"]["enriched_fields"]
     checks = cfg.get("checks", {})
@@ -339,6 +341,12 @@ def check_fill_rate(hs, cfg, now, window=None):
     b_start = y_start - dt.timedelta(days=7)
     rows = [r for r in hs.created_between(b_start, y_end, fields + ["createdate"])
             if not is_canary(r.get("properties", {}).get("email"))]
+    if tally is not None and checks.get("fill_scope", "form") == "form":
+        tcfg = cfg["tally"]
+        form_emails = {x["email"] for x in tally.submissions(
+            tcfg["form_id"], b_start, y_end + dt.timedelta(hours=1), tcfg.get("email_field_label", "Email"))
+            if x["email"]}
+        rows = [r for r in rows if (r.get("properties", {}).get("email") or "").lower() in form_emails]
     yday = [r for r in rows if parse_time(r["properties"]["createdate"]) >= y_start]
     base = [r for r in rows if parse_time(r["properties"]["createdate"]) < y_start]
 
@@ -533,7 +541,7 @@ def run(cfg, hs, tally, now, mode="auto", send=send_alert, submit=submit_tally_f
         # normally "yesterday". with since (drills), "everything from since until now"
         start, end = (since, now) if since else day_window(now, client_tz(cfg))
         leads = guarded("leads in vs out", lambda: check_leads_in_vs_out(hs, tally, cfg, start, end), alerts)
-        fill = guarded("fill rate", lambda: check_fill_rate(hs, cfg, now, (start, end)), alerts)
+        fill = guarded("fill rate", lambda: check_fill_rate(hs, cfg, now, (start, end), tally), alerts)
     tag = f"lead-leak [{cfg['client_name']}]" if cfg.get("client_name") else "lead-leak"
     for a in alerts:
         send(a.replace("lead-leak", tag, 1))

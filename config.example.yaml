@@ -28,3 +28,4 @@ checks:
   max_missing: 0                 # check 2: alert if more submissions than this never landed
   max_drop_pts: 30               # check 3: alert if fill rate drops this many points vs 7-day baseline
   min_sample: 3                  # check 3: skip if fewer new contacts than this
+  fill_scope: form               # check 3: count only contacts that came through the form. "all" = every new contact

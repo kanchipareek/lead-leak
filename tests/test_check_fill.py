@@ -10,6 +10,7 @@ from fakes import fake_hubspot  # noqa: E402
 
 CFG = {
     "hubspot": {"portal_id": "42", "enriched_fields": ["jobtitle", "company"]},
+    "tally": {"form_id": "f1", "email_field_label": "Email"},
     "checks": {"min_sample": 3, "max_drop_pts": 30, "timezone": "UTC"},
 }
 NOW = dt.datetime(2026, 11, 28, 8, 17, tzinfo=dt.timezone.utc)
@@ -82,3 +83,22 @@ def test_today_does_not_count_as_yesterday():
     today = contacts(10, "2026-11-28T07:00:00Z", 0, start_id=700)
     alerts, summary = run(baseline() + contacts(5, YDAY, 5) + today)
     assert alerts == [] and summary["n"] == 5
+
+
+def test_only_form_leads_count_by_default():
+    from fakes import fake_tally
+    # 4 form leads, all enriched. plus hubspot sample contacts with blank fields, not from the form
+    form = contacts(4, YDAY, 4)
+    samples = [{"id": "s1", "email": "bh@hubspot.com", "createdate": YDAY, "jobtitle": "", "company": ""},
+               {"id": "s2", "email": "emailmaria@hubspot.com", "createdate": YDAY, "jobtitle": "", "company": ""}]
+    subs = [{"id": f"t{i}", "email": c["email"], "submittedAt": YDAY} for i, c in enumerate(form)]
+    hs = ll.HubSpot("t", fake_hubspot(baseline() + form + samples))
+    tally = ll.Tally("k", fake_tally(subs))
+    alerts, summary = ll.check_fill_rate(hs, CFG, NOW, tally=tally)
+    assert summary["n"] == 4 and summary["fill"] == 100.0
+    assert alerts == []
+
+    cfg_all = dict(CFG, checks=dict(CFG["checks"], fill_scope="all"))
+    hs = ll.HubSpot("t", fake_hubspot(baseline() + form + samples))
+    _, summary = ll.check_fill_rate(hs, cfg_all, NOW, tally=ll.Tally("k", fake_tally(subs)))
+    assert summary["n"] == 6
